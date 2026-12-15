@@ -443,6 +443,13 @@ html.hz-paused .dot.working{
         </div>
       </div>
 
+      <div style="margin-bottom:14px;font-family:var(--mono);font-size:11px;color:var(--mist);letter-spacing:1px">
+        ✦ OUTPUT FORMAT:&nbsp;&nbsp;
+        <label style="cursor:pointer;color:var(--silver)"><input type="radio" name="outFormat" value="lms" checked> LMS Format</label>
+        &nbsp;&nbsp;
+        <label style="cursor:pointer;color:var(--silver)"><input type="radio" name="outFormat" value="wati"> WATI Format</label>
+      </div>
+
       <div class="btn-row" style="margin-bottom:20px">
         <button class="btn btn-primary" id="previewBtn" onclick="run()" disabled>
           ✦ Reveal Output
@@ -1208,12 +1215,15 @@ function parseCSV(text){
     ln:   sessions ? -1 : hdrs.findIndex(h=>/^last.?name$/.test(h)),
     email:hdrs.findIndex(h=>h.includes('email')),
     phone:hdrs.findIndex(h=>h.includes('phone')),
+    status:sessions ? hdrs.findIndex(h=>h==='status') : -1,
   };
   if(I.fn===-1||I.email===-1||I.phone===-1)throw new Error(`Missing columns. Found: ${hdrs.join(', ')}`);
   const out=[];
   for(let i=hi+1;i<lines.length;i++){
     const l=lines[i].trim();if(!l)continue;
     const c=csvLine(l);
+    // Sessions report: only keep rows whose Status is "Active"
+    if(I.status!==-1 && !/^active$/i.test(clean(c[I.status])))continue;
     const fn=clean(c[I.fn]),ln=I.ln!==-1?clean(c[I.ln]):'';
     const fullName=[fn,ln].filter(Boolean).join(' ');
     const email=clean(c[I.email]),phone=clean(c[I.phone]);
@@ -1357,20 +1367,27 @@ function download(){
   buildOutput();
   if(!outRows.length){err('No valid rows to download after processing.');return;}
 
-  // Columns: Name (empty), CountryCode, Phone, AllowBroadcast, AllowSMS, price, alter, msg
-  const cols=['CountryCode','Phone','AllowBroadcast','AllowSMS','price','alter','msg'];
-  const header=['Name',...cols].join(',');
+  // Output format: "lms" (default) or "wati"
+  const fmtEl=document.querySelector('input[name="outFormat"]:checked');
+  const fmt=fmtEl?fmtEl.value:'lms';
+  const q=s=>{s=String(s==null?'':s);if(s.includes(',')||s.includes('"')||s.includes('\n'))s='"'+s.replace(/"/g,'""')+'"';return s;};
 
-  // Build all data rows first
+  let header;
   const dataLines=[];
-  outRows.forEach(r=>{
-    const v=cols.map(c=>{
-      let s=String(r[c]!==undefined?r[c]:'');
-      if(s.includes(',')||s.includes('"')||s.includes('\n'))s='"'+s.replace(/"/g,'""')+'"';
-      return s;
+  if(fmt==='wati'){
+    // WATI: Name (empty), CountryCode, Phone, AllowBroadcast, AllowSMS, price, alter, msg
+    const cols=['CountryCode','Phone','AllowBroadcast','AllowSMS','price','alter','msg'];
+    header=['Name',...cols].join(',');
+    outRows.forEach(r=>{
+      dataLines.push(['',...cols.map(c=>q(r[c]!==undefined?r[c]:''))].join(','));
     });
-    dataLines.push(['',...v].join(','));
-  });
+  }else{
+    // LMS: country_code, phone_number, number_without_country_code, video, price, alter, msg
+    header=['country_code','phone_number','number_without_country_code','video','price','alter','msg'].join(',');
+    outRows.forEach(r=>{
+      dataLines.push([r.CountryCode,r.Phone,r.Phone,q(r.msg),q(r.price),q(r.alter),q(r.msg)].join(','));
+    });
+  }
 
   // ── FILL SPLIT ──
   // Pack each file as full as possible, up to 1.99 MB. Only the last file is smaller.
