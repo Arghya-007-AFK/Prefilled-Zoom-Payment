@@ -460,6 +460,14 @@ html.hz-paused .dot.working{
         </div>
       </div>
 
+      <div class="fmt-wrap">
+        <div class="fmt-title">✦ DOWNLOAD AS ✦</div>
+        <div class="fmt-row">
+          <label class="fmt-box"><input type="radio" name="splitMode" value="split" checked><span>Parts (&lt; 2 MB each)</span></label>
+          <label class="fmt-box"><input type="radio" name="splitMode" value="single"><span>Single Merged File</span></label>
+        </div>
+      </div>
+
       <div class="btn-row" style="margin-bottom:20px">
         <button class="btn btn-primary" id="previewBtn" onclick="run()" disabled>
           ✦ Reveal Output
@@ -1399,24 +1407,33 @@ function download(){
     });
   }
 
-  // ── FILL SPLIT ──
-  // Pack each file as full as possible, up to 1.99 MB. Only the last file is smaller.
-  const encoder=new TextEncoder();
-  const headerBytes=encoder.encode(header+'\n').length;
-  const chunks=[];
-  let currentChunk=[];
-  let currentBytes=headerBytes;
-  for(const line of dataLines){
-    const size=encoder.encode(line+'\n').length;
-    if(currentChunk.length && currentBytes+size>MAX_FILE_BYTES){
-      chunks.push(currentChunk);
-      currentChunk=[];
-      currentBytes=headerBytes;
+  // ── DOWNLOAD MODE: "split" (< 2 MB parts, default) or "single" (one merged file) ──
+  const splitEl=document.querySelector('input[name="splitMode"]:checked');
+  const splitMode=splitEl?splitEl.value:'split';
+  let chunks;
+  if(splitMode==='single'){
+    // One merged file with everything, regardless of size
+    chunks=[dataLines];
+  }else{
+    // ── FILL SPLIT ──
+    // Pack each file as full as possible, up to 1.99 MB. Only the last file is smaller.
+    const encoder=new TextEncoder();
+    const headerBytes=encoder.encode(header+'\n').length;
+    chunks=[];
+    let currentChunk=[];
+    let currentBytes=headerBytes;
+    for(const line of dataLines){
+      const size=encoder.encode(line+'\n').length;
+      if(currentChunk.length && currentBytes+size>MAX_FILE_BYTES){
+        chunks.push(currentChunk);
+        currentChunk=[];
+        currentBytes=headerBytes;
+      }
+      currentChunk.push(line);
+      currentBytes+=size;
     }
-    currentChunk.push(line);
-    currentBytes+=size;
+    if(currentChunk.length) chunks.push(currentChunk);
   }
-  if(currentChunk.length) chunks.push(currentChunk);
 
   // Trigger download for each chunk with a small delay between them
   const total=chunks.length;
